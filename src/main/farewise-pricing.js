@@ -13,11 +13,13 @@ export function getFarewisePrices(rec, total, adults, children, rate = 1) {
   };
   const option = rec.options?.[0];
   const getPassengerFare = (type) => {
-    const recommendationFare = fare(rec[type]);
-    const optionFare = fare(option?.[type]);
-    return recommendationFare === 0 && optionFare > 0
-      ? optionFare
-      : recommendationFare ?? optionFare;
+    const fares = [
+      fare(rec[type]),
+      fare(rec.price?.[type]),
+      fare(option?.[type]),
+      fare(option?.price?.[type]),
+    ].filter(value => value != null);
+    return fares.find(value => value > 0) ?? fares[0];
   };
   const adultPrice = getPassengerFare("adult");
   let childPrice = children > 0 ? getPassengerFare("child") : undefined;

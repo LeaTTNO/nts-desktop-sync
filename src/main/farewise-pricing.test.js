@@ -19,6 +19,28 @@ test("uses a positive sell price instead of a zero placeholder", () => {
   assert.equal(getFarewisePrices(rec, 13581, 1, 1).childPrice, 11657);
 });
 
+test("reads passenger fares nested in recommendation and option price objects", () => {
+  const recommendationFare = {
+    adult: { total: 13501 },
+    price: { child: { total: 11657 } },
+  };
+  assert.deepEqual(getFarewisePrices(recommendationFare, 25158, 1, 1), {
+    adultPrice: 13501,
+    childPrice: 11657,
+  });
+
+  const optionFare = {
+    options: [{
+      adult: { total: 13501 },
+      price: { child: { total: 11657 } },
+    }],
+  };
+  assert.deepEqual(getFarewisePrices(optionFare, 25158, 1, 1), {
+    adultPrice: 13501,
+    childPrice: 11657,
+  });
+});
+
 test("keeps per-person fares instead of dividing based on an ambiguous group total", () => {
   const rec = { adult: { total: 33260 }, child: { total: 12000 } };
   assert.deepEqual(getFarewisePrices(rec, 45260, 2, 1), {
