@@ -23,6 +23,7 @@ Write-Host ""
 $requiredFiles = @(
     "dist/main/electron-main.js",
     "dist/main/farewise-pricing.js",
+    "dist/main/farewise-auth-diagnostics.js",
     "dist/main/farewise-carriers.js",
     "dist/main/preload.js",
     "dist/main/ppt-dg-dto.js",
