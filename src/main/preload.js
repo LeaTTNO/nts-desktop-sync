@@ -7,6 +7,8 @@ const allowedInvokes = [
   "shell:open-path",
   "flights:search",
   "farewise:searchFlights",
+  "farewise:hasNoPassword",
+  "farewise:setNoPassword",
   "farewise:revalidate",
   "farewise:createReservation",
   "farewise:openBooking",

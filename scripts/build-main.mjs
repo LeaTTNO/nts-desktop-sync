@@ -10,6 +10,7 @@ const filesToCopy = [
   "electron-main.js",
   "farewise-pricing.js",
   "farewise-auth-diagnostics.js",
+  "farewise-password.js",
   "farewise-carriers.js",
   "preload.js",
   "ppt-dg-dto.js",

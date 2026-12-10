@@ -24,6 +24,7 @@ asarUnpack:
   - "dist/main/electron-main.js"
   - "dist/main/farewise-pricing.js"
   - "dist/main/farewise-auth-diagnostics.js"
+  - "dist/main/farewise-password.js"
   - "dist/main/farewise-carriers.js"
   - "dist/main/preload.js"
   - "dist/main/logo-white.ico"

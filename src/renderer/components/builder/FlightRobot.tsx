@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -1152,6 +1153,9 @@ export default function FlightRobot() {
   const [passengers, setPassengers] = useState("1");
   const [children, setChildren] = useState("0");
   const [isSearching, setIsSearching] = useState(false);
+  const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
+  const [farewisePassword, setFarewisePassword] = useState("");
+  const [passwordSaving, setPasswordSaving] = useState(false);
   
   // Night flight filter settings
   const [allowNightFlights, setAllowNightFlights] = useState(false);
@@ -2026,6 +2030,19 @@ function saveToPowerPointSingle(flight: ProcessedFlight, title: string) {
       }
     }
 
+    if (language === "no") {
+      try {
+        const hasPassword: boolean = await window.electron.invoke("farewise:hasNoPassword");
+        if (!hasPassword) {
+          setPasswordDialogOpen(true);
+          return;
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+        return;
+      }
+    }
+
     // Kan kjøre hovedsøk hvis hoveddatoer er fylt ut
     const hasMainDates = !!(departureDateStr && returnDateStr);
 
@@ -2728,6 +2745,51 @@ function saveToPowerPointSingle(flight: ProcessedFlight, title: string) {
   return (
     <TooltipProvider>
       <div className="space-y-2">
+      <Dialog open={passwordDialogOpen} onOpenChange={(open) => {
+        if (!passwordSaving) {
+          setPasswordDialogOpen(open);
+          if (!open) setFarewisePassword("");
+        }
+      }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Farewise NO-passord</DialogTitle>
+            <DialogDescription>
+              Skriv inn passordet. Det lagres kryptert for Windows-brukeren på denne maskinen og brukes ved senere søk.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={async (event) => {
+            event.preventDefault();
+            if (!farewisePassword.trim()) {
+              toast.error("Skriv inn Farewise-passordet.");
+              return;
+            }
+            setPasswordSaving(true);
+            try {
+              await window.electron.invoke("farewise:setNoPassword", farewisePassword);
+              setFarewisePassword("");
+              setPasswordDialogOpen(false);
+              setError(null);
+              toast.success("Passordet er lagret. Start flysøket på nytt.");
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : String(err));
+            } finally {
+              setPasswordSaving(false);
+            }
+          }} className="space-y-4">
+            <div className="space-y-1">
+              <Label htmlFor="farewise-no-password">Passord</Label>
+              <Input id="farewise-no-password" type="password" autoComplete="current-password"
+                value={farewisePassword} onChange={(event) => setFarewisePassword(event.target.value)} />
+            </div>
+            <DialogFooter>
+              <Button type="submit" disabled={passwordSaving}>
+                {passwordSaving ? "Lagrer..." : "Lagre passord"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
       {/* Search Form */}
       <Card className="border-border/50">
         <CardContent className="pt-2">
@@ -3611,6 +3673,13 @@ function saveToPowerPointSingle(flight: ProcessedFlight, title: string) {
                 </Button>
               )}
             </div>
+            {language === "no" && (
+              <div className="mt-2 text-center">
+                <Button type="button" variant="link" disabled={isSearching} onClick={() => setPasswordDialogOpen(true)}>
+                  Endre Farewise NO-passord
+                </Button>
+              </div>
+            )}
           </div> {/* slutten på Flexible Options */}
         </CardContent>
       </Card>

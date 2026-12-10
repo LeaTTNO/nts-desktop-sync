@@ -2,7 +2,7 @@
 // 📦 IMPORTS
 // ──────────────────────────────────────────────
 
-import { app, BrowserWindow, ipcMain, shell, screen, dialog, net, session } from "electron";
+import { app, BrowserWindow, ipcMain, shell, screen, dialog, net, session, safeStorage } from "electron";
 import path from "path";
 import { fileURLToPath } from "url";
 import fs from "fs";
@@ -13,6 +13,7 @@ import JSZip from "jszip";
 import { getFarewisePrices } from "./farewise-pricing.js";
 import { getFarewiseCarriers } from "./farewise-carriers.js";
 import { summarizeFarewiseLoginResponse } from "./farewise-auth-diagnostics.js";
+import { createFarewisePasswordStore } from "./farewise-password.js";
 
 // ⚠️ electron-updater er CommonJS
 import updaterPkg from "electron-updater";
@@ -83,6 +84,18 @@ const FAREWISE_PASSWORD = "PongweBH!";
 const farewiseLoggedIn = { no: false, dk: false };
 const farewiseLoginDiagnostics = { no: null, dk: null };
 
+function farewiseNoPasswordStore() {
+  return createFarewisePasswordStore(safeStorage, path.join(app.getPath("userData"), "farewise-no-password.enc"));
+}
+
+ipcMain.handle("farewise:hasNoPassword", () => farewiseNoPasswordStore().hasPassword());
+
+ipcMain.handle("farewise:setNoPassword", (_, password) => {
+  farewiseNoPasswordStore().setPassword(password);
+  farewiseLoggedIn.no = false;
+  farewiseLoginDiagnostics.no = null;
+});
+
 /**
  * Hjelper: HTTP-forespørsel via Electrons net.request() med persistent sesjon.
  * Sesjonen lagrer cookies til disk automatisk.
@@ -131,6 +144,7 @@ function sessionFetch(url, options = {}, language = 'no') {
 }
 
 async function loginToFarewise(language = 'no') {
+  const password = language === "no" ? farewiseNoPasswordStore().getPassword() : FAREWISE_PASSWORD;
   // Allerede innlogget i denne kjøringen — hopp over
   if (farewiseLoggedIn[language]) {
     console.log(`🔐 Farewise ${language.toUpperCase()}: bruker eksisterende sesjon (innlogget)`);
@@ -151,7 +165,7 @@ async function loginToFarewise(language = 'no') {
       'Origin': `https://farewise.${domain}`,
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36',
     },
-    body: JSON.stringify({ username: FAREWISE_USERNAME, password: FAREWISE_PASSWORD }),
+    body: JSON.stringify({ username: FAREWISE_USERNAME, password }),
   }, language);
 
   const responseBody = await res.text();
