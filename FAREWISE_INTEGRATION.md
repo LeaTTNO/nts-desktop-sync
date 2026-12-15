@@ -2,7 +2,7 @@
 
 ## Pris og codeshare i flyroboten
 
-- Ved første norske flysøk må brukeren legge inn Farewise NO-passordet. Passordet lagres kryptert for den aktuelle Windows-brukeren på maskinen, og kan endres fra flysøket. Dansk innlogging påvirkes ikke.
+- Norske og danske flysøk bruker Farewise sitt eget innloggingsvindu når økten mangler eller er utløpt. Hver region har en egen lagret økt som gjenbrukes til senere søk; Farewise bestemmer når ny innlogging kreves.
 - Resultatoverskriften bruker navnene i Farewise-svarets `carriers`. Detaljer, kopiering og PowerPoint bruker samme navn der selskapet kan knyttes til flystrekningen; andre selskaper på reisen vises ut fra strekningens opplysninger. Tekst om ukjent selger eller operatør vises ikke.
 - Voksen- og barnepriser brukes per person slik de oppgis av Farewise. Totalprisen kan også inneholde distribusjonsgebyr og skal ikke brukes til å gjette passasjerprisene. Manglende priser erstattes ikke med anslag, men merkes som utilgjengelige. En nullpris for barn som ikke stemmer med totalprisen, merkes som utilgjengelig og må kontrolleres i Farewise.
 

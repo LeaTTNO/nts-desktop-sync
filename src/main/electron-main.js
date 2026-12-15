@@ -2,7 +2,7 @@
 // 📦 IMPORTS
 // ──────────────────────────────────────────────
 
-import { app, BrowserWindow, ipcMain, shell, screen, dialog, net, session, safeStorage } from "electron";
+import { app, BrowserWindow, ipcMain, shell, screen, dialog, net, session } from "electron";
 import path from "path";
 import { fileURLToPath } from "url";
 import fs from "fs";
@@ -12,8 +12,7 @@ import { execFile } from "child_process";
 import JSZip from "jszip";
 import { getFarewisePrices } from "./farewise-pricing.js";
 import { getFarewiseCarriers } from "./farewise-carriers.js";
-import { summarizeFarewiseLoginResponse } from "./farewise-auth-diagnostics.js";
-import { createFarewisePasswordStore } from "./farewise-password.js";
+import { createFarewiseSessionManagers, waitForFarewiseLogin } from "./farewise-session.js";
 
 // ⚠️ electron-updater er CommonJS
 import updaterPkg from "electron-updater";
@@ -77,25 +76,6 @@ console.log("ENV CHECK", {
    Cookies lagres til disk i appData og gjenbrukes mellom søk og
    mellom app-restarter — akkurat som en innlogget nettleser.
 -------------------------------------------------- */
-const FAREWISE_USERNAME = "tan6170";
-const FAREWISE_PASSWORD = "PongweBH!";
-
-// Holder styr på om vi allerede er innlogget per språk (for denne kjøringen)
-const farewiseLoggedIn = { no: false, dk: false };
-const farewiseLoginDiagnostics = { no: null, dk: null };
-
-function farewiseNoPasswordStore() {
-  return createFarewisePasswordStore(safeStorage, path.join(app.getPath("userData"), "farewise-no-password.enc"));
-}
-
-ipcMain.handle("farewise:hasNoPassword", () => farewiseNoPasswordStore().hasPassword());
-
-ipcMain.handle("farewise:setNoPassword", (_, password) => {
-  farewiseNoPasswordStore().setPassword(password);
-  farewiseLoggedIn.no = false;
-  farewiseLoginDiagnostics.no = null;
-});
-
 /**
  * Hjelper: HTTP-forespørsel via Electrons net.request() med persistent sesjon.
  * Sesjonen lagrer cookies til disk automatisk.
@@ -143,43 +123,69 @@ function sessionFetch(url, options = {}, language = 'no') {
   });
 }
 
-async function loginToFarewise(language = 'no') {
-  const password = language === "no" ? farewiseNoPasswordStore().getPassword() : FAREWISE_PASSWORD;
-  // Allerede innlogget i denne kjøringen — hopp over
-  if (farewiseLoggedIn[language]) {
-    console.log(`🔐 Farewise ${language.toUpperCase()}: bruker eksisterende sesjon (innlogget)`);
-    return farewiseLoginDiagnostics[language];
-  }
-
-  const domain = language === 'da' ? 'dk' : 'no';
-  const loginUrl = `https://farewise.${domain}/api/accountApi/login`;
-  console.log(`🔐 Logger inn på Farewise ${language.toUpperCase()} (persistent sesjon)...`);
-
-  const res = await sessionFetch(loginUrl, {
-    method: 'POST',
-    headers: {
-      'Accept': 'application/json, text/plain, */*',
-      'Accept-Language': 'da-DK,da;q=0.9,en-US;q=0.8,en;q=0.7',
-      'Content-Type': 'application/json;charset=UTF-8',
-      'Referer': `https://farewise.${domain}/nd/login`,
-      'Origin': `https://farewise.${domain}`,
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36',
-    },
-    body: JSON.stringify({ username: FAREWISE_USERNAME, password }),
+async function checkFarewiseSession(language) {
+  const region = FAREWISE_REGIONS[language];
+  const res = await sessionFetch(`${region.baseUrl}/api/context/get`, {
+    headers: { Accept: "application/json" },
   }, language);
-
-  const responseBody = await res.text();
-  const diagnostics = summarizeFarewiseLoginResponse(res.status, res.headers, responseBody);
-  farewiseLoginDiagnostics[language] = diagnostics;
-  console.info(`Farewise ${language.toUpperCase()} login diagnostics:`, diagnostics);
-
+  if (res.status === 401 || res.status === 403) return false;
   if (!res.ok) {
-    throw new Error(`Farewise innlogging feilet: HTTP ${res.status} (${diagnostics.outcome}, ${diagnostics.messageCategory})`);
+    const body = await res.text();
+    let error;
+    try {
+      error = JSON.parse(body);
+    } catch {
+      throw new Error(`Farewise øktkontroll feilet: HTTP ${res.status}`);
+    }
+    if (res.status === 500 && error?.message === "Access denied!") return false;
+    throw new Error(`Farewise øktkontroll feilet: HTTP ${res.status}`);
   }
+  const context = await res.json();
+  if (!context?.customer || !context?.user) {
+    throw new Error("Farewise øktkontroll returnerte ufullstendige kontoopplysninger.");
+  }
+  if (context.customer.id != null && String(context.customer.id) !== String(region.customerId)) {
+    throw new Error("Farewise-kontoen tilhører en annen kunde enn den som er konfigurert i appen.");
+  }
+  return true;
+}
 
-  farewiseLoggedIn[language] = true;
-  console.log(`✅ Farewise ${language.toUpperCase()}: innlogging OK — cookies lagret i persistent sesjon`);
-  return diagnostics;
+async function openFarewiseLogin(language) {
+  const isDanish = language === "da";
+  const loginWindow = new BrowserWindow({
+    width: 1000,
+    height: 800,
+    title: isDanish ? "Log ind på Farewise DK" : "Logg inn på Farewise NO",
+    parent: mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
+    webPreferences: {
+      session: session.fromPartition(`persist:farewise-${language}`),
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+    },
+  });
+  loginWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  const wait = waitForFarewiseLogin(
+    loginWindow,
+    () => checkFarewiseSession(language),
+    1500,
+    isDanish ? "Farewise-login blev afbrudt." : "Farewise-innloggingen ble avbrutt.",
+  );
+  try {
+    await Promise.all([wait, loginWindow.loadURL(`${FAREWISE_REGIONS[language].baseUrl}/api/auth/login`)]);
+  } finally {
+    if (!loginWindow.isDestroyed()) loginWindow.close();
+  }
+}
+
+const farewiseSessions = createFarewiseSessionManagers(
+  Object.keys(FAREWISE_REGIONS), checkFarewiseSession, openFarewiseLogin,
+);
+
+async function loginToFarewise(language = 'no') {
+  const ensureSession = farewiseSessions[language];
+  if (!ensureSession) throw new Error(`Ukjent Farewise-region: ${language}`);
+  await ensureSession();
 }
 
 /* --------------------------------------------------
@@ -213,10 +219,8 @@ async function searchFlightsMain(params) {
     language = "no", // Default til norsk
   } = params;
 
-  // FORSØKER DK API: Bruk language-spesifikk Farewise region
-  // Fallback til NO hvis DK feiler (backup i electron-main.BACKUP-WORKING-NO-ONLY.js)
   console.log(`🔐 Logging in to Farewise ${language.toUpperCase()}...`);
-  const loginDiagnostics = await loginToFarewise(language);
+  await loginToFarewise(language);
 
   // Bygg Farewise request body - bruker strukturen som ga oss 225 resultater
   const legs = [];
@@ -321,10 +325,7 @@ async function searchFlightsMain(params) {
   if (!res.ok) {
     const errorText = await res.text();
     console.error(`Farewise ${language.toUpperCase()} API Error:`, res.status, errorText);
-    const loginSummary = loginDiagnostics
-      ? `HTTP ${loginDiagnostics.httpStatus}, ${loginDiagnostics.outcome}, ${loginDiagnostics.messageCategory}, Set-Cookie: ${loginDiagnostics.setCookieCount}, response keys: ${loginDiagnostics.responseKeys.join(",") || "none"}`
-      : "unavailable";
-    throw new Error(`Farewise API feil: ${res.status} - ${errorText} (login diagnostics: ${loginSummary}; authorization GUID included: ${Boolean(region.authRequired && FLIGHTROBOT_AUTH_GUID)})`);
+    throw new Error(`Farewise API feil: ${res.status} - ${errorText}`);
   }
 
   const result = await res.json();
